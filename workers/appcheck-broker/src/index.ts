@@ -121,7 +121,15 @@ function corsHeaders(origin: string): Record<string, string> {
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, rawEnv: Env): Promise<Response> {
+    // Secrets pasted or piped on Windows can carry a trailing CR/LF.
+    const env: Env = {
+      FIREBASE_SERVICE_ACCOUNT_EMAIL: rawEnv.FIREBASE_SERVICE_ACCOUNT_EMAIL?.trim() ?? '',
+      FIREBASE_PRIVATE_KEY: rawEnv.FIREBASE_PRIVATE_KEY ?? '',
+      FIREBASE_PROJECT_NUMBER: rawEnv.FIREBASE_PROJECT_NUMBER?.trim() ?? '',
+      FIREBASE_APP_ID: rawEnv.FIREBASE_APP_ID?.trim() ?? '',
+      ALLOWED_EXTENSION_ORIGINS: rawEnv.ALLOWED_EXTENSION_ORIGINS ?? '',
+    };
     const origin = request.headers.get('Origin') ?? '';
     const allowed = env.ALLOWED_EXTENSION_ORIGINS.split(',')
       .map((s) => s.trim())
