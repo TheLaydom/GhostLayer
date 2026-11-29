@@ -5,6 +5,7 @@ All notable changes to GhostLayer are documented in this file.
 ## [Unreleased]
 
 ### Fixed (Claude Code — 2026-11-29, upload prep)
+- Nobody waits minutes for Nano any more: if Nano is still loading (5 s) or doesn't answer a scan within 15 s, that scan uses the built-in local detector (the one Brave uses) with a visible note, and later scans go back to Nano once it is ready. Nano errors and malformed output still block, as before.
 - Nano warm-up could make the first scan time out: a scan now waits for the (bounded, 90 s) warm-up before its own timer starts; the first prompt of a session gets 90 s instead of 45 s for the model load; a timed-out or stuck prompt resets the model so the next scan starts fresh. The Nano pill shows `Nano loading…` and then the measured load time.
 - Cloud replies timed out: `gemini-3.5-flash` was overloaded (Google returned "high demand" after 60-76 s). The default model is now `gemini-3.5-flash-lite`, which answered in 0.7 s in repeated live tests through the broker.
 - Nano scans took about 40 s or timed out: a new Firebase on-device model was built per scan, so Nano reloaded every time and old sessions were never destroyed. One model is now kept, prompts run one at a time, and Nano warms up when the side panel opens.

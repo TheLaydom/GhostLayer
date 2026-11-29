@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ChromeLanguageModelRunner,
   LOCAL_SCAN_TIMEOUT_MS,
+  NANO_STALL_FALLBACK_MS,
   LocalContextualScanner,
   runLocalHeuristicNer,
   type OnDeviceRunner,
@@ -134,7 +135,7 @@ it('times out a stalled availability check before giving Nano the prompt', async
     engine: 'chrome-language-model',
     checkAvailability: () => new Promise(() => {}),
     prompt,
-  }, { enableBrowserHeuristicFallback: true });
+  });
 
   const scan = scanner.scan('Write to Alex Morgan.');
   await vi.advanceTimersByTimeAsync(LOCAL_SCAN_TIMEOUT_MS);
@@ -144,6 +145,38 @@ it('times out a stalled availability check before giving Nano the prompt', async
     reason: expect.stringContaining('timed out'),
   });
   expect(prompt).not.toHaveBeenCalled();
+});
+
+it('uses the labelled local detector when Nano stalls and the browser fallback is on', async () => {
+  vi.useFakeTimers();
+  const prompt = vi.fn(() => new Promise<string>(() => {}));
+  const scanner = new LocalContextualScanner({
+    engine: 'chrome-language-model',
+    checkAvailability: async () => ({ status: 'ready' as const }),
+    prompt,
+  }, { enableBrowserHeuristicFallback: true });
+
+  const scan = scanner.scan('Write to Alex Morgan.');
+  await vi.advanceTimersByTimeAsync(NANO_STALL_FALLBACK_MS);
+  await expect(scan).resolves.toMatchObject({
+    status: 'ready',
+    engine: 'local-heuristic',
+    nanoFallback: true,
+    spans: [expect.objectContaining({ original: 'Alex Morgan' })],
+    reason: expect.stringContaining('did not answer'),
+  });
+});
+
+it('still blocks on malformed Nano output even with the browser fallback on', async () => {
+  const scanner = new LocalContextualScanner({
+    engine: 'chrome-language-model',
+    checkAvailability: async () => ({ status: 'ready' as const }),
+    prompt: async () => 'not json',
+  }, { enableBrowserHeuristicFallback: true });
+  await expect(scanner.scan('Write to Alex Morgan.')).resolves.toMatchObject({
+    status: 'unavailable',
+    spans: [],
+  });
 });
 
 it('cancels a stalled Chrome prompt without reporting a successful scan', async () => {

@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { InferenceMode, InferenceSource } from 'firebase/ai';
 import { APP_CHECK_TIMEOUT_MS, CLOUD_TIMEOUT_MS, createExtensionServices } from '../src/services/firebase';
-import { WARM_UP_TIMEOUT_MS } from '../src/services/localAi';
+import { WARM_UP_TIMEOUT_MS, WARM_UP_WAIT_MS } from '../src/services/localAi';
 
 const { getGenerativeModel, initializeDeviceModel, generateContent, getToken } = vi.hoisted(() => ({
   getGenerativeModel: vi.fn(),
@@ -148,7 +148,7 @@ it('warms Nano up once when it is already downloaded, and never when it is only 
   expect(generateContent).toHaveBeenCalledTimes(2);
 });
 
-it('recovers from a stuck warm-up: the next scan gets a fresh model instead of waiting forever', async () => {
+it('does not make a scan wait for a stuck warm-up, and recovers once the warm-up gives up', async () => {
   vi.useFakeTimers();
   vi.stubEnv('VITE_FIREBASE_API_KEY', 'test-api-key');
   vi.stubEnv('VITE_FIREBASE_APP_ID', 'test-app');
@@ -165,9 +165,13 @@ it('recovers from a stuck warm-up: the next scan gets a fresh model instead of w
 
   const { localScanner } = createExtensionServices();
   const warm = localScanner.warmUp();
-  const scan = localScanner.scan('Write to Alex Morgan.');
+  const early = localScanner.scan('Write to Alex Morgan.');
+  await vi.advanceTimersByTimeAsync(WARM_UP_WAIT_MS);
+  await expect(early).resolves.toMatchObject({ engine: 'local-heuristic', nanoFallback: true });
+
   await vi.advanceTimersByTimeAsync(WARM_UP_TIMEOUT_MS);
   await expect(warm).resolves.toMatchObject({ status: 'failed' });
-  await expect(scan).resolves.toMatchObject({ status: 'ready' });
+  await expect(localScanner.scan('Write to Alex Morgan.'))
+    .resolves.toMatchObject({ status: 'ready', engine: 'firebase-only-on-device' });
   expect(getGenerativeModel).toHaveBeenCalledTimes(2);
 });

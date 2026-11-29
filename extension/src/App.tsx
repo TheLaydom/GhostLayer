@@ -238,12 +238,15 @@ export function App() {
       );
       const ruleLatencyMs = Number((performance.now() - ruleStart).toFixed(2));
 
-      setLocalAiStatus({
-        status: localAi.status,
-        engine: localAi.engine,
-        browserName: localAi.browserName,
-        reason: localAi.reason,
-      });
+      // A one-off fallback scan says nothing new about Nano itself.
+      if (!localAi.nanoFallback) {
+        setLocalAiStatus({
+          status: localAi.status,
+          engine: localAi.engine,
+          browserName: localAi.browserName,
+          reason: localAi.reason,
+        });
+      }
       setSnapshot({
         revision: scanRevision,
         original: capturedPrompt,
@@ -611,6 +614,13 @@ export function App() {
                       </button>
                     )}
                 </div>
+              </div>
+            )}
+
+            {snapshot.localAi.nanoFallback && (
+              <div role="status" className="rounded-xl border border-[#38BDF8]/30 bg-[#38BDF8]/10 p-3 text-xs text-[#CFEFFF]">
+                <p>{snapshot.localAi.reason}</p>
+                <p className="mt-0.5 text-white/60">Built-in detection covers names, companies and addresses, plus all the rules. Check the Wire Preview before sending.</p>
               </div>
             )}
 

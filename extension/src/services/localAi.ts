@@ -31,6 +31,8 @@ export interface LocalAiScanResult {
   browserName?: string;
   spans: LocalAiSpan[];
   reason?: string;
+  /** True when Nano was loading or stalled and the local detector was used instead. */
+  nanoFallback?: boolean;
   latencyMs: number;
 }
 
@@ -385,6 +387,10 @@ export const LOCAL_SCAN_TIMEOUT_MS = 45_000;
 /** The first Nano prompt also loads the model, which takes ~40 s on some PCs. */
 export const COLD_SCAN_TIMEOUT_MS = 90_000;
 export const WARM_UP_TIMEOUT_MS = 90_000;
+/** With the browser fallback on: how long a scan waits for a loading model. */
+export const WARM_UP_WAIT_MS = 5_000;
+/** With the browser fallback on: a Nano prompt slower than this uses the local detector. */
+export const NANO_STALL_FALLBACK_MS = 15_000;
 
 export interface WarmUpResult {
   status: 'ready' | 'skipped' | 'failed';
@@ -492,20 +498,60 @@ export class LocalContextualScanner {
     }
   }
 
+  /**
+   * Result for a scan where Nano is loading or stalled: the same built-in
+   * local detector Brave uses, clearly labelled. Never used for Nano errors
+   * or malformed output, which still block.
+   */
+  private async nanoFallback(text: string, started: number, reason: string): Promise<LocalAiScanResult> {
+    return {
+      status: 'ready',
+      engine: 'local-heuristic',
+      browserName: await detectBrowserName(),
+      spans: runLocalHeuristicNer(text),
+      reason,
+      nanoFallback: true,
+      latencyMs: Math.round(performance.now() - started),
+    };
+  }
+
   async scan(text: string): Promise<LocalAiScanResult> {
-    // Let a running warm-up finish first (it is bounded), so its load time
-    // does not eat into this scan's own timeout.
-    if (this.warmUpRun) await this.warmUpRun;
     const started = performance.now();
+    if (this.warmUpRun) {
+      if (this.enableHeuristicFallback) {
+        // Don't make the user wait for a slow model load.
+        const loaded = await Promise.race([
+          this.warmUpRun.then(() => true),
+          new Promise<false>((resolve) => setTimeout(() => resolve(false), WARM_UP_WAIT_MS)),
+        ]);
+        if (!loaded) {
+          return this.nanoFallback(text, started,
+            'Gemini Nano is still loading, so this scan used built-in local detection. Scans use Nano once it is ready.');
+        }
+      } else {
+        // Let a running warm-up finish first (it is bounded), so its load
+        // time does not eat into this scan's own timeout.
+        await this.warmUpRun;
+      }
+    }
     let phase = 'checking model availability';
     const controller = new AbortController();
-    const timeoutMs = this.runner?.isWarm && !this.runner.isWarm()
-      ? COLD_SCAN_TIMEOUT_MS
-      : LOCAL_SCAN_TIMEOUT_MS;
+    const timeoutMs = this.enableHeuristicFallback
+      ? NANO_STALL_FALLBACK_MS
+      : this.runner?.isWarm && !this.runner.isWarm()
+        ? COLD_SCAN_TIMEOUT_MS
+        : LOCAL_SCAN_TIMEOUT_MS;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<LocalAiScanResult>((resolve) => {
       timer = setTimeout(() => {
         controller.abort();
+        if (this.enableHeuristicFallback) {
+          // Keep any in-flight model load going so later scans can use Nano;
+          // the warm-up's own 90 s limit resets a load that never finishes.
+          resolve(this.nanoFallback(text, started,
+            `Gemini Nano did not answer within ${timeoutMs / 1000} seconds, so this scan used built-in local detection.`));
+          return;
+        }
         // Whatever stalled (model load or session), start fresh next time.
         this.runner?.reset?.();
         resolve({

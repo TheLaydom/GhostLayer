@@ -44,5 +44,6 @@ Deadline: **Nov 30, 2026, 2:00 PM Pacific** (Dec 1, 00:00 Bucharest). Commits pu
 
 - The broker is a single free Cloudflare Worker. If it is down or over the free plan's 100,000 requests a day, Send to Gemini fails with an App Check error. Local scanning keeps working.
 - The broker hands tokens to any request that sends the extension's `Origin` header. It stops other sites and extensions in a browser, not scripted abuse. That's normal for App Check in an extension.
-- When Nano is unavailable, Chrome without Nano and Brave fall back to a local name/org/address heuristic and the fail-safe treats that as ready. This is weaker than Nano.
+- When Nano is unavailable, still loading, or slower than 15 s, the scan falls back to a local name/org/address heuristic with a visible note, and the fail-safe treats that as ready. This is weaker than Nano. Nano errors or malformed output still block.
+- On the owner's PC, Chrome's Nano was slow or stuck on Nov 29 (about 40 s loads and one load over 2 minutes). Restarting Chrome is the first thing to try before recording the video.
 - The content script on real AI sites was not re-tested on Nov 29.
