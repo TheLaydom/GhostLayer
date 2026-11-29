@@ -1,6 +1,8 @@
 node_modules/
 dist/
 *.mp4
+*.crx
+*.pem
 coverage/
 .env*
 !.env.example
