@@ -172,7 +172,7 @@ function adaptResult(res: CoreSanitizeResult): SanitizeResult {
 }
 
 const NATURAL_LANGUAGE_SECRET_RE =
-  /\b(?:my\s+)?(?:api[\s_-]?key|secret[\s_-]?key|access[\s_-]?token|auth[\s_-]?token|private[\s_-]?key|password|passwd|passphrase|secret|token)\s+(?:is|are)\s+["'`]?([^\s"'`,;.!?]{6,})["'`]?/gi;
+  /\b(?:my\s+)?(?:api[\s_-]?key|secret[\s_-]?key|access[\s_-]?token|auth[\s_-]?token|private[\s_-]?key|password|passwd|passphrase|secret|token)\s+(?:is|are)\s+["'`]?([^\s"'`]{6,})/gi;
 
 const COMMON_NON_SECRET_WORDS = new Set([
   'hidden', 'redacted', 'missing', 'expired', 'invalid', 'broken', 'working',
@@ -196,8 +196,10 @@ function detectNaturalLanguageSecrets(
   const re = new RegExp(NATURAL_LANGUAGE_SECRET_RE.source, NATURAL_LANGUAGE_SECRET_RE.flags);
   let match: RegExpExecArray | null;
   while ((match = re.exec(text)) !== null) {
-    const val = match[1];
-    if (!val || /^\[[A-Z_]+_\d+\]$/.test(val)) continue;
+    // Capture the whole token (passwords often contain ! ? . , ;) and trim only
+    // trailing sentence punctuation, so nothing after the matched part leaks.
+    const val = match[1].replace(/[.,;:)\]]+$/, '');
+    if (val.length < 6 || /^\[[A-Z_]+_\d+\]$/.test(val)) continue;
     if (COMMON_NON_SECRET_WORDS.has(val.toLowerCase())) continue;
     // Require at least one digit/symbol OR length >= 10 to avoid flagging normal English prose
     const looksLikeSecret = /[\d_\-!@#$%^&*+=/.]/.test(val) || val.length >= 10;
@@ -306,7 +308,9 @@ export class SessionSanitizer {
 }
 
 export function sanitize(text: string, policy: Policy): SanitizeResult {
-  return adaptResult(coreSanitize(text, toCorePolicy(policy, false)));
+  // Include the natural-language secret supplement so live counters match the review.
+  const nlSpans = detectNaturalLanguageSecrets(text, policy);
+  return adaptResult(coreSanitize(text, toCorePolicy(policy, nlSpans.length > 0, nlSpans)));
 }
 
 export function restore(text: string, mappings: Mapping[]): string {

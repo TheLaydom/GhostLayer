@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createDefaultPolicy, SessionSanitizer } from '../src/core-adapter';
+import { createDefaultPolicy, sanitize, SessionSanitizer } from '../src/core-adapter';
 
 describe('SessionSanitizer (extension core-adapter)', () => {
   it('assigns consistent placeholders across repeated values in a session', () => {
@@ -102,4 +102,23 @@ describe('SessionSanitizer (extension core-adapter)', () => {
     );
     expect(review.blocked).toBe('residual-sensitive-data');
   });
+});
+
+it('counts natural-language secrets in the live preview like the full review', () => {
+  const res = sanitize('my api key is fw4b6j9356b93j45645', createDefaultPolicy());
+  expect(res.sanitized).not.toContain('fw4b6j9356b93j45645');
+  expect(res.findings.length).toBeGreaterThan(0);
+});
+
+it('redacts the whole natural-language secret including inner punctuation', () => {
+  const sanitizer = new SessionSanitizer();
+  const policy = createDefaultPolicy();
+  const res = sanitizer.sanitize(
+    'My password is hunter2!x and the token is abc.def.ghi123. Thanks!',
+    policy,
+  );
+  expect(res.sanitized).not.toContain('hunter2');
+  expect(res.sanitized).not.toContain('!x');
+  expect(res.sanitized).not.toContain('def.ghi');
+  expect(res.sanitized).toMatch(/\]\. Thanks!$/);
 });
