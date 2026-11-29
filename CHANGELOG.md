@@ -5,6 +5,8 @@ All notable changes to GhostLayer are documented in this file.
 ## [Unreleased]
 
 ### Fixed (Claude Code — 2026-11-29, upload prep)
+- Nano scans took about 40 s or timed out: a new Firebase on-device model was built per scan, so Nano reloaded every time and old sessions were never destroyed. One model is now kept, prompts run one at a time, and Nano warms up when the side panel opens.
+- App Check broker: added the OAuth access token Google requires for `exchangeCustomToken` (without it every exchange failed), longer custom-token lifetime (5 min, same as the Admin SDK), and step-by-step setup. The manifest now has a `key`, so every unpacked install has the same extension ID for the broker allowlist.
 - Natural-language secrets ("my password is hunter2!x", dotted tokens) are now redacted in full. Before, the value stopped at `! ? . , ;` and the rest of the secret reached the wire preview.
 - Live counters in the prompt card now include natural-language secrets, so they match the review.
 - Background upload shows an error for non-images and files over 4 MB instead of silently ignoring them.
