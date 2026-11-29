@@ -454,7 +454,7 @@ export function App() {
 
         <span
           className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-medium ${
-            localAiStatus.status === 'ready'
+            localAiStatus.status === 'ready' && nanoLoad.state !== 'failed'
               ? 'border-[#0A84FF]/35 bg-[#0A84FF]/15 text-[#7AC4FF]'
               : 'border-[#FF9F0A]/35 bg-[#FF9F0A]/15 text-[#FFD27D]'
           }`}
@@ -471,6 +471,8 @@ export function App() {
               ? `Heuristic (${localAiStatus.browserName ?? 'Brave'})`
               : nanoLoad.state === 'loading' && localAiStatus.status === 'ready'
                 ? 'Nano loading…'
+                : nanoLoad.state === 'failed'
+                  ? 'Nano not responding'
                 : nanoLoad.state === 'ready' && localAiStatus.status === 'ready'
                   ? `Nano ready · ${nanoLoad.seconds}s load`
                   : `Nano ${localAiStatus.status}`}

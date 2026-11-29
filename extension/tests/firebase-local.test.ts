@@ -148,7 +148,7 @@ it('warms Nano up once when it is already downloaded, and never when it is only 
   expect(generateContent).toHaveBeenCalledTimes(2);
 });
 
-it('does not make a scan wait for a stuck warm-up, and recovers once the warm-up gives up', async () => {
+it('does not make a scan wait for a stuck warm-up', async () => {
   vi.useFakeTimers();
   vi.stubEnv('VITE_FIREBASE_API_KEY', 'test-api-key');
   vi.stubEnv('VITE_FIREBASE_APP_ID', 'test-app');
@@ -171,7 +171,29 @@ it('does not make a scan wait for a stuck warm-up, and recovers once the warm-up
 
   await vi.advanceTimersByTimeAsync(WARM_UP_TIMEOUT_MS);
   await expect(warm).resolves.toMatchObject({ status: 'failed' });
-  await expect(localScanner.scan('Write to Alex Morgan.'))
-    .resolves.toMatchObject({ status: 'ready', engine: 'firebase-only-on-device' });
-  expect(getGenerativeModel).toHaveBeenCalledTimes(2);
+});
+
+it('skips Nano for the rest of the panel session once the warm-up gives up', async () => {
+  vi.useFakeTimers();
+  vi.stubEnv('VITE_FIREBASE_API_KEY', 'test-api-key');
+  vi.stubEnv('VITE_FIREBASE_APP_ID', 'test-app');
+  vi.stubEnv('VITE_FIREBASE_PROJECT_ID', 'test-project');
+  vi.stubEnv('VITE_FIREBASE_APPCHECK_BROKER_URL', '');
+  vi.stubEnv('VITE_FIREBASE_APPCHECK_DEBUG_MODE', 'false');
+  vi.stubGlobal('LanguageModel', { availability: async () => 'available', create: vi.fn() });
+  getGenerativeModel.mockReturnValue({ initializeDeviceModel, generateContent });
+  generateContent.mockReset();
+  generateContent.mockImplementation(() => new Promise(() => {}));
+
+  const { localScanner } = createExtensionServices();
+  const warm = localScanner.warmUp();
+  await vi.advanceTimersByTimeAsync(WARM_UP_TIMEOUT_MS);
+  await expect(warm).resolves.toMatchObject({ status: 'failed' });
+  const calls = generateContent.mock.calls.length;
+  await expect(localScanner.scan('Write to Alex Morgan.')).resolves.toMatchObject({
+    engine: 'local-heuristic',
+    nanoFallback: true,
+    reason: expect.stringContaining('did not load'),
+  });
+  expect(generateContent.mock.calls.length).toBe(calls);
 });

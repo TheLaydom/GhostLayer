@@ -409,6 +409,8 @@ export interface LocalScannerOptions {
 export class LocalContextualScanner {
   private readonly enableHeuristicFallback: boolean;
   private warmUpRun: Promise<WarmUpResult> | null = null;
+  /** Set when the warm-up gave up after 90 s; scans then skip Nano for this panel session. */
+  private nanoUnresponsive = false;
 
   constructor(
     private readonly runner: OnDeviceRunner | null,
@@ -486,6 +488,7 @@ export class LocalContextualScanner {
       ]);
       if (outcome === 'timeout') {
         runner.reset?.();
+        this.nanoUnresponsive = true;
         return { status: 'failed', ms: Math.round(performance.now() - started) };
       }
       return { status: 'ready', ms: Math.round(performance.now() - started) };
@@ -517,6 +520,10 @@ export class LocalContextualScanner {
 
   async scan(text: string): Promise<LocalAiScanResult> {
     const started = performance.now();
+    if (this.nanoUnresponsive && this.enableHeuristicFallback && text.trim()) {
+      return this.nanoFallback(text, started,
+        'Gemini Nano did not load on this device, so scans use built-in local detection. Reopen the side panel to try Nano again.');
+    }
     if (this.warmUpRun) {
       if (this.enableHeuristicFallback) {
         // Don't make the user wait for a slow model load.
