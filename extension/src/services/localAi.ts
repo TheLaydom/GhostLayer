@@ -40,6 +40,10 @@ export interface OnDeviceRunner {
   initialize?(): Promise<void>;
   /** Loads the model in the background so the first real scan is fast. */
   warmUp?(systemPrompt: string): Promise<void>;
+  /** True once the model has answered at least one prompt in this session. */
+  isWarm?(): boolean;
+  /** Drops a stuck model/session so the next prompt starts fresh. */
+  reset?(): void;
   prompt(
     systemPrompt: string,
     userPrompt: string,
@@ -378,6 +382,14 @@ export class ChromeLanguageModelRunner implements OnDeviceRunner {
 }
 
 export const LOCAL_SCAN_TIMEOUT_MS = 45_000;
+/** The first Nano prompt also loads the model, which takes ~40 s on some PCs. */
+export const COLD_SCAN_TIMEOUT_MS = 90_000;
+export const WARM_UP_TIMEOUT_MS = 90_000;
+
+export interface WarmUpResult {
+  status: 'ready' | 'skipped' | 'failed';
+  ms: number;
+}
 
 export interface LocalScannerOptions {
   /**
@@ -390,6 +402,7 @@ export interface LocalScannerOptions {
 
 export class LocalContextualScanner {
   private readonly enableHeuristicFallback: boolean;
+  private warmUpRun: Promise<WarmUpResult> | null = null;
 
   constructor(
     private readonly runner: OnDeviceRunner | null,
@@ -445,32 +458,64 @@ export class LocalContextualScanner {
    * Loads Nano before the first scan when it is already downloaded. Never
    * triggers a download (that needs a user click) and never throws.
    */
-  async warmUp(): Promise<void> {
-    if (!this.runner?.warmUp) return;
+  warmUp(): Promise<WarmUpResult> {
+    if (!this.warmUpRun) this.warmUpRun = this.runWarmUp();
+    return this.warmUpRun;
+  }
+
+  private async runWarmUp(): Promise<WarmUpResult> {
+    const runner = this.runner;
+    if (!runner?.warmUp) return { status: 'skipped', ms: 0 };
+    const started = performance.now();
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const { status } = await this.runner.checkAvailability();
-      if (status === 'ready') await this.runner.warmUp(SYSTEM_PROMPT);
+      const { status } = await runner.checkAvailability();
+      if (status !== 'ready') return { status: 'skipped', ms: 0 };
+      const timedOut = new Promise<'timeout'>((resolve) => {
+        timer = setTimeout(() => resolve('timeout'), WARM_UP_TIMEOUT_MS);
+      });
+      const outcome = await Promise.race([
+        runner.warmUp(SYSTEM_PROMPT).then(() => 'ok' as const),
+        timedOut,
+      ]);
+      if (outcome === 'timeout') {
+        runner.reset?.();
+        return { status: 'failed', ms: Math.round(performance.now() - started) };
+      }
+      return { status: 'ready', ms: Math.round(performance.now() - started) };
     } catch {
       // A failed warm-up only means the first scan pays the load time.
+      runner.reset?.();
+      return { status: 'failed', ms: Math.round(performance.now() - started) };
+    } finally {
+      clearTimeout(timer);
     }
   }
 
   async scan(text: string): Promise<LocalAiScanResult> {
+    // Let a running warm-up finish first (it is bounded), so its load time
+    // does not eat into this scan's own timeout.
+    if (this.warmUpRun) await this.warmUpRun;
     const started = performance.now();
     let phase = 'checking model availability';
     const controller = new AbortController();
+    const timeoutMs = this.runner?.isWarm && !this.runner.isWarm()
+      ? COLD_SCAN_TIMEOUT_MS
+      : LOCAL_SCAN_TIMEOUT_MS;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<LocalAiScanResult>((resolve) => {
       timer = setTimeout(() => {
         controller.abort();
+        // Whatever stalled (model load or session), start fresh next time.
+        this.runner?.reset?.();
         resolve({
           status: 'unavailable',
           engine: this.runner?.engine ?? 'none',
           spans: [],
-          reason: 'The on-device scan timed out after 45 seconds while ' + phase + '. Retry the scan or use an explicitly approved rules-only review.',
-          latencyMs: LOCAL_SCAN_TIMEOUT_MS,
+          reason: `The on-device scan timed out after ${timeoutMs / 1000} seconds while ${phase}. Retry the scan or use an explicitly approved rules-only review.`,
+          latencyMs: timeoutMs,
         });
-      }, LOCAL_SCAN_TIMEOUT_MS);
+      }, timeoutMs);
     });
 
     try {

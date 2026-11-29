@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { InferenceMode, InferenceSource } from 'firebase/ai';
 import { APP_CHECK_TIMEOUT_MS, CLOUD_TIMEOUT_MS, createExtensionServices } from '../src/services/firebase';
+import { WARM_UP_TIMEOUT_MS } from '../src/services/localAi';
 
 const { getGenerativeModel, initializeDeviceModel, generateContent, getToken } = vi.hoisted(() => ({
   getGenerativeModel: vi.fn(),
@@ -145,4 +146,28 @@ it('warms Nano up once when it is already downloaded, and never when it is only 
   expect(getGenerativeModel).toHaveBeenCalledTimes(1);
   expect(initializeDeviceModel).toHaveBeenCalledTimes(1);
   expect(generateContent).toHaveBeenCalledTimes(2);
+});
+
+it('recovers from a stuck warm-up: the next scan gets a fresh model instead of waiting forever', async () => {
+  vi.useFakeTimers();
+  vi.stubEnv('VITE_FIREBASE_API_KEY', 'test-api-key');
+  vi.stubEnv('VITE_FIREBASE_APP_ID', 'test-app');
+  vi.stubEnv('VITE_FIREBASE_PROJECT_ID', 'test-project');
+  vi.stubEnv('VITE_FIREBASE_APPCHECK_BROKER_URL', '');
+  vi.stubEnv('VITE_FIREBASE_APPCHECK_DEBUG_MODE', 'false');
+  vi.stubGlobal('LanguageModel', { availability: async () => 'available', create: vi.fn() });
+  getGenerativeModel.mockReturnValue({ initializeDeviceModel, generateContent });
+  generateContent
+    .mockImplementationOnce(() => new Promise(() => {})) // warm-up hangs
+    .mockResolvedValue({
+      response: { text: () => '{"entities":[]}', inferenceSource: InferenceSource.ON_DEVICE },
+    });
+
+  const { localScanner } = createExtensionServices();
+  const warm = localScanner.warmUp();
+  const scan = localScanner.scan('Write to Alex Morgan.');
+  await vi.advanceTimersByTimeAsync(WARM_UP_TIMEOUT_MS);
+  await expect(warm).resolves.toMatchObject({ status: 'failed' });
+  await expect(scan).resolves.toMatchObject({ status: 'ready' });
+  expect(getGenerativeModel).toHaveBeenCalledTimes(2);
 });

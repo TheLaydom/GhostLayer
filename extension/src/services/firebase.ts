@@ -106,9 +106,10 @@ class FirebaseOnlyOnDeviceRunner implements OnDeviceRunner {
   private deviceReady = false;
   // The SDK keeps this object by reference and reads it on every prompt,
   // so each scan can attach its own abort signal.
-  private readonly promptOptions: { responseConstraint: object; signal?: AbortSignal } = {
+  private promptOptions: { responseConstraint: object; signal?: AbortSignal } = {
     responseConstraint: ENTITY_JSON_SCHEMA,
   };
+  private warm = false;
   // Prompts run one at a time: a new SDK session destroys the previous one.
   private queue: Promise<unknown> = Promise.resolve();
 
@@ -122,6 +123,8 @@ class FirebaseOnlyOnDeviceRunner implements OnDeviceRunner {
     if (!this.model || this.modelSystemPrompt !== systemPrompt) {
       this.modelSystemPrompt = systemPrompt;
       this.deviceReady = false;
+      this.warm = false;
+      this.promptOptions = { responseConstraint: ENTITY_JSON_SCHEMA };
       this.model = getGenerativeModel(this.ai, {
         mode: InferenceMode.ONLY_ON_DEVICE,
         onDeviceParams: {
@@ -135,6 +138,19 @@ class FirebaseOnlyOnDeviceRunner implements OnDeviceRunner {
       });
     }
     return this.model;
+  }
+
+  isWarm(): boolean {
+    return this.warm;
+  }
+
+  reset(): void {
+    // A stuck prompt keeps its own (old) model; new prompts get a fresh one
+    // and no longer wait behind it.
+    this.model = null;
+    this.deviceReady = false;
+    this.warm = false;
+    this.queue = Promise.resolve();
   }
 
   async warmUp(systemPrompt: string): Promise<void> {
@@ -161,23 +177,25 @@ class FirebaseOnlyOnDeviceRunner implements OnDeviceRunner {
   ): Promise<string> {
     signal?.throwIfAborted();
     const model = this.getModel(systemPrompt);
+    const options = this.promptOptions; // this model's options, even after a reset
     if (!this.deviceReady) {
       onPhase?.('preparing Gemini Nano');
       await model.initializeDeviceModel();
-      this.deviceReady = true;
+      if (this.model === model) this.deviceReady = true;
     }
     signal?.throwIfAborted();
     onPhase?.('waiting for a Gemini Nano response');
-    this.promptOptions.signal = signal;
+    options.signal = signal;
     try {
       const res = await model.generateContent(userPrompt);
       const source = res.response.inferenceSource;
       if (source !== InferenceSource.ON_DEVICE) {
         throw new Error(`Unexpected inference source for local scan: ${source}`);
       }
+      if (this.model === model) this.warm = true;
       return res.response.text();
     } finally {
-      this.promptOptions.signal = undefined;
+      options.signal = undefined;
     }
   }
 }

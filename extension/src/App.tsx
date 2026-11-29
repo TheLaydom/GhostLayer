@@ -75,6 +75,10 @@ export function App() {
     reason?: string;
   }>({ status: 'unavailable', engine: 'none' });
 
+  const [nanoLoad, setNanoLoad] = useState<
+    { state: 'idle' | 'loading' | 'failed' } | { state: 'ready'; seconds: number }
+  >({ state: 'idle' });
+
   const [snapshot, setSnapshot] = useState<ScanSnapshot | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
   const [isScanning, setIsScanning] = useState(false);
@@ -130,7 +134,13 @@ export function App() {
     services.localScanner.checkStatus().then((st) => {
       if (mounted) setLocalAiStatus(st);
       if (st.status === 'ready' && st.engine !== 'local-heuristic') {
-        void services.localScanner.warmUp();
+        setNanoLoad({ state: 'loading' });
+        void services.localScanner.warmUp().then((r) => {
+          if (!mounted) return;
+          if (r.status === 'ready') setNanoLoad({ state: 'ready', seconds: Math.round(r.ms / 100) / 10 });
+          else if (r.status === 'failed') setNanoLoad({ state: 'failed' });
+          else setNanoLoad({ state: 'idle' });
+        });
       }
     });
 
@@ -447,10 +457,20 @@ export function App() {
           }`}
         >
           <Cpu className="h-2.5 w-2.5" />
-          <span>
+          <span
+            title={
+              nanoLoad.state === 'ready'
+                ? `Gemini Nano loaded in ${nanoLoad.seconds}s when the panel opened`
+                : undefined
+            }
+          >
             {localAiStatus.engine === 'local-heuristic'
               ? `Heuristic (${localAiStatus.browserName ?? 'Brave'})`
-              : `Nano ${localAiStatus.status}`}
+              : nanoLoad.state === 'loading' && localAiStatus.status === 'ready'
+                ? 'Nano loading…'
+                : nanoLoad.state === 'ready' && localAiStatus.status === 'ready'
+                  ? `Nano ready · ${nanoLoad.seconds}s load`
+                  : `Nano ${localAiStatus.status}`}
           </span>
         </span>
 
@@ -550,7 +570,13 @@ export function App() {
               className="flex items-center gap-1.5 rounded-full bg-[#0A84FF] px-4 py-2 text-xs font-semibold text-white shadow-[0_4px_16px_rgba(10,132,255,0.35)] transition hover:bg-[#3398FF] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${isScanning ? 'animate-spin' : ''}`} />
-              <span>{isScanning ? 'Scanning...' : 'Inspect & Sanitize'}</span>
+              <span>
+                {isScanning
+                  ? nanoLoad.state === 'loading'
+                    ? 'Loading Nano…'
+                    : 'Scanning...'
+                  : 'Inspect & Sanitize'}
+              </span>
             </button>
           </div>
         </section>
