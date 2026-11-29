@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "GhostLayer — AI Privacy Firewall",
   "version": "0.1.0",
-  "description": "Local-first privacy firewall for AI prompts. Auto-guards AI chat sites and redacts sensitive data on-device before calling cloud Gemini via Firebase AI Logic.",
+  "description": "Local-first privacy firewall for AI prompts. Redacts sensitive data on-device before anything is sent to cloud Gemini.",
   "permissions": ["sidePanel", "storage", "contextMenus"],
   "icons": {
     "16": "icons/icon16.png",

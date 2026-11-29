@@ -41,7 +41,7 @@ npm run build
 3. Click **Load unpacked** and select `extension/dist`.
 4. Click the **GhostLayer** toolbar icon to open the Side Panel.
 
-### 3. Configure Firebase AI Logic (Optional — Mock Cloud Mode works out of the box)
+### 3. Configure Firebase AI Logic (optional: without it, local redaction and Copy work, and Send to Gemini stays hidden)
 
 1. Copy `extension/.env.example` to `extension/.env.local`.
 2. Create or select a Firebase project and enable Firebase AI Logic:
