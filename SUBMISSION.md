@@ -13,7 +13,7 @@ Deadline: **Nov 30, 2026, 2:00 PM Pacific** (Dec 1, 00:00 Bucharest). Commits pu
 
 ## Owner to-do (only you can do these)
 
-0. **Deploy the App Check broker** (about 10 min, free): follow `workers/appcheck-broker/README.md`, put the Worker URL in `extension/.env.local` as `VITE_FIREBASE_APPCHECK_BROKER_URL`, then rebuild the zip (command above). After this nobody has to register a debug token, including you, judges and users. Without it, cloud replies only work in a browser whose debug token you registered.
+0. **App Check broker**: DONE on Nov 29. Deployed on Cloudflare (free plan) with its secrets set; it returned a real App Check token in a test. `.env.local` points to it, and the zip was rebuilt. Nobody has to register a debug token. Delete the downloaded `…firebase-adminsdk….json` from the Desktop; Cloudflare keeps its own copy.
 1. **Live check in Chrome** (about 5 min): `chrome://extensions` > Developer mode > Load unpacked > `extension/dist` (or unzip the release zip). Open the side panel, scan a synthetic prompt, confirm the `Nano ready` pill, click **Send to Gemini** and get a reply. The extension now has a fixed ID, so Chrome treats it as a new install: settings reset once.
 2. **Push** `main` to GitHub before the deadline. Check that the repo is public and that the About box shows the MIT license.
 3. **Video**: 3 minutes or less, English, public on YouTube. Show Nano on-device scan, wire preview, cloud reply, restore, and the fail-safe block. `DEMO_SCRIPT.md` matches the current button names. Avoid showing other companies' logos (the rules forbid third-party logos and trademarks in the submission).
@@ -42,7 +42,7 @@ Deadline: **Nov 30, 2026, 2:00 PM Pacific** (Dec 1, 00:00 Bucharest). Commits pu
 
 ## Known risks
 
-- Until step 0 is done, the zip still uses the App Check debug provider and judges get a 403 on Send to Gemini. If the test instructions above are pasted, deploy the broker first.
-- The broker's token exchange was tested against mocked Google endpoints only. The first real test is step 0.
+- The broker is a single free Cloudflare Worker. If it is down or over the free plan's 100,000 requests a day, Send to Gemini fails with an App Check error. Local scanning keeps working.
+- The broker hands tokens to any request that sends the extension's `Origin` header. It stops other sites and extensions in a browser, not scripted abuse. That's normal for App Check in an extension.
 - When Nano is unavailable, Chrome without Nano and Brave fall back to a local name/org/address heuristic and the fail-safe treats that as ready. This is weaker than Nano.
 - The content script on real AI sites was not re-tested on Nov 29.

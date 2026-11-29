@@ -8,7 +8,7 @@ Last updated: 2026-11-29 (Claude Code, upload prep)
 - Checked in a browser page build (Firebase disabled): scan, wire preview, token vault, Local-Only block, appearance styles, saved settings, upload error. No console errors.
 - Not checked here: live Gemini Nano, live Firebase cloud call, App Check exchange, the content script on real AI sites. These need Chrome with Nano and the owner's Firebase debug token.
 - Upload package and owner checklist: see `SUBMISSION.md`.
-- App Check for everyone: the broker in `workers/appcheck-broker` now does the authenticated Google exchange, and the extension has a fixed ID (`haahmchilppklcbkmllgnmffkdiggpif`). Tested against mocked Google endpoints only. Not deployed yet; that needs the owner's Cloudflare account and Firebase service account key. Until then, browsers without a registered debug token get a 403 on Send to Gemini.
+- App Check for everyone: the broker in `workers/appcheck-broker` now does the authenticated Google exchange, and the extension has a fixed ID (`haahmchilppklcbkmllgnmffkdiggpif`). Deployed Nov 29 on the owner's Cloudflare account (free plan, `ghostlayer-appcheck-broker` on workers.dev) with secrets set via `set-secrets.ps1`. A live test returned a real 60-minute App Check token, and a wrong origin got 403. `.env.local` points to it, so no one needs a debug token.
 - Nano speed: scans re-created the Firebase model every time (Nano reloaded each scan, about 40 s and timeouts). Now one model is reused and warmed up when the panel opens. Not yet re-timed on the owner's Chrome.
 
 ## Current State
