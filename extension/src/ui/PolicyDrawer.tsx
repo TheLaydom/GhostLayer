@@ -1,5 +1,5 @@
 import { Image as ImageIcon, RotateCcw, Upload, X } from 'lucide-react';
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import {
   ALL_CATEGORIES,
   CATEGORY_META,
@@ -64,6 +64,7 @@ export function PolicyDrawer({
   onAppearanceChange,
 }: PolicyDrawerProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
 
   if (!open) return null;
 
@@ -89,9 +90,20 @@ export function PolicyDrawer({
 
   const handleBackgroundUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    if (file.size > 4 * 1024 * 1024) return; // Cap at 4MB for chrome.storage.local safety
+    if (!/^image\/(png|jpeg|webp)$/.test(file.type)) {
+      setUploadError('Choose a PNG, JPEG or WebP image.');
+      return;
+    }
+    // chrome.storage.local holds 10 MB; a 4 MB file is about 5.4 MB as a data URL.
+    if (file.size > 4 * 1024 * 1024) {
+      setUploadError('Image is larger than 4 MB. Choose a smaller file.');
+      return;
+    }
+    setUploadError(null);
     const reader = new FileReader();
+    reader.onerror = () => setUploadError('Could not read that image.');
     reader.onload = () => {
       if (typeof reader.result === 'string') {
         onAppearanceChange({
@@ -102,7 +114,6 @@ export function PolicyDrawer({
       }
     };
     reader.readAsDataURL(file);
-    e.target.value = '';
   };
 
   return (
@@ -191,6 +202,12 @@ export function PolicyDrawer({
                       )}
                     </div>
                   </div>
+
+                  {uploadError && (
+                    <p role="alert" className="text-[11px] text-[#FFB4AF]">
+                      {uploadError}
+                    </p>
+                  )}
 
                   <div className="space-y-1">
                     <div className="flex items-center justify-between text-[11px] text-white/50">

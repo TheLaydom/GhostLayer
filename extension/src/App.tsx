@@ -180,9 +180,14 @@ export function App() {
     void savePolicy(next);
   };
 
+  const appearanceSaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(appearanceSaveTimer.current), []);
+
   const updateAppearance = (next: AppearanceSettings) => {
     setAppearance(next);
-    void saveAppearance(next);
+    // The slider fires on every step and a custom image can be megabytes, so batch writes.
+    clearTimeout(appearanceSaveTimer.current);
+    appearanceSaveTimer.current = setTimeout(() => void saveAppearance(next), 300);
   };
 
   const updatePrompt = (next: string) => {
