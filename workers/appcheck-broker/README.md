@@ -4,7 +4,7 @@ Zero-dependency Cloudflare Worker (free tier) that mints short-lived Firebase Ap
 
 ## Setup (3 minutes)
 
-1. In Google Cloud Console for project `gh0stlairr`, create a Service Account with role **Firebase App Check Token Creator** (`roles/firebaseappcheck.tokenCreator`) and download its JSON key (never commit it).
+1. In Google Cloud Console for your Firebase project, create a Service Account with role **Firebase App Check Token Creator** (`roles/firebaseappcheck.tokenCreator`) and download its JSON key (never commit it).
 2. Deploy the Worker:
    ```bash
    cd workers/appcheck-broker

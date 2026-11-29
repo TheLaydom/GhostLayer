@@ -7,8 +7,8 @@
  * Required Cloudflare Worker secrets (`wrangler secret put ...`):
  *   - FIREBASE_SERVICE_ACCOUNT_EMAIL  (service account with Firebase App Check Token Creator role)
  *   - FIREBASE_PRIVATE_KEY            (PEM private key from the service account JSON)
- *   - FIREBASE_PROJECT_NUMBER         (e.g. "824344822742")
- *   - FIREBASE_APP_ID                 (e.g. "1:824344822742:web:...")
+ *   - FIREBASE_PROJECT_NUMBER         (e.g. "123456789012")
+ *   - FIREBASE_APP_ID                 (e.g. "1:123456789012:web:...")
  *   - ALLOWED_EXTENSION_ORIGINS       (comma-separated, e.g. "chrome-extension://<id>")
  */
 
