@@ -10,7 +10,7 @@ Last updated: 2026-11-29 (Claude Code, upload prep)
 - Upload package and owner checklist: see `SUBMISSION.md`.
 - App Check for everyone: the broker in `workers/appcheck-broker` now does the authenticated Google exchange, and the extension has a fixed ID (`haahmchilppklcbkmllgnmffkdiggpif`). Deployed Nov 29 on the owner's Cloudflare account (free plan, `ghostlayer-appcheck-broker` on workers.dev) with secrets set via `set-secrets.ps1`. A live test returned a real 60-minute App Check token, and a wrong origin got 403. `.env.local` points to it, so no one needs a debug token.
 - Cloud model: switched to `gemini-3.5-flash-lite` on Nov 29. `gemini-3.5-flash` returned "high demand" errors after 60+ s; flash-lite answered in about 0.7 s, live, through the broker.
-- Nano speed (owner's Chrome, after the fix): 1.26 s scan.
+- End to end on the owner's Chrome, Nov 29 (final build): Nano loaded in 0.6 s, scan 571 ms on-device, App Check 1 ms via the broker, Gemini reply 1.1 s. Brave: built-in detection, Gemini reply about 1 s. Earlier the same evening Chrome's Nano needed 40 s to over 2 min to load (the model is from Aug 2025, and Chrome's GPU cache files for it were empty). It sped up on its own; the extension now falls back to built-in detection after 5-15 s if that happens again.
 - Nano speed: scans re-created the Firebase model every time (Nano reloaded each scan, about 40 s and timeouts). Now one model is reused and warmed up when the panel opens. Not yet re-timed on the owner's Chrome.
 
 ## Current State
