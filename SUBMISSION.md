@@ -7,7 +7,7 @@ Deadline: **Nov 30, 2026, 2:00 PM Pacific** (Dec 1, 00:00 Bucharest). Commits pu
 - `release/ghostlayer-extension-v0.1.0.zip` (not in Git). It is the built `extension/dist` folder, with `manifest.json` at the top level of the zip.
 - Rebuild it in PowerShell after any `.env.local` change:
   ```powershell
-  cd C:\Gh0stLi@arr\extension; npm run build; cd dist; tar -a -c -f ..\..\release\ghostlayer-extension-v0.1.0.zip manifest.json index.html background.js content.js assets backgrounds icons; cd ..\..
+  cd C:\Gh0stLi@arr\extension; npm run build; cd dist; C:\Windows\System32\tar.exe -a -c -f ..\..\release\ghostlayer-extension-v0.1.0.zip manifest.json index.html background.js content.js assets backgrounds icons; cd ..\..
   ```
 - The build reads `extension/.env.local`, so the zip contains the Firebase Web config (API key, project ID, app ID). Firebase treats these as public identifiers, not secrets, but the rules forbid production API keys in the repo, form or test instructions. Do not paste them anywhere. In Google Cloud Console, restrict that API key to the Firebase AI Logic and App Check APIs.
 
