@@ -9,6 +9,8 @@ Last updated: 2026-11-29 (Claude Code, upload prep)
 - Not checked here: live Gemini Nano, live Firebase cloud call, App Check exchange, the content script on real AI sites. These need Chrome with Nano and the owner's Firebase debug token.
 - Upload package and owner checklist: see `SUBMISSION.md`.
 - App Check for everyone: the broker in `workers/appcheck-broker` now does the authenticated Google exchange, and the extension has a fixed ID (`haahmchilppklcbkmllgnmffkdiggpif`). Deployed Nov 29 on the owner's Cloudflare account (free plan, `ghostlayer-appcheck-broker` on workers.dev) with secrets set via `set-secrets.ps1`. A live test returned a real 60-minute App Check token, and a wrong origin got 403. `.env.local` points to it, so no one needs a debug token.
+- Cloud model: switched to `gemini-3.5-flash-lite` on Nov 29. `gemini-3.5-flash` returned "high demand" errors after 60+ s; flash-lite answered in about 0.7 s, live, through the broker.
+- Nano speed (owner's Chrome, after the fix): 1.26 s scan.
 - Nano speed: scans re-created the Firebase model every time (Nano reloaded each scan, about 40 s and timeouts). Now one model is reused and warmed up when the panel opens. Not yet re-timed on the owner's Chrome.
 
 ## Current State

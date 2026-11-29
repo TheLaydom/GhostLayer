@@ -17,7 +17,7 @@ Submission deadline: **November 30, 2026 at 2:00 PM PT** (verify directly on Dev
 - Point out the top telemetry strip:
   - `Local Rules` (deterministic secret & PII engine)
   - `Nano ready` (Chrome on-device Gemini Nano via Firebase AI Logic `InferenceMode.ONLY_ON_DEVICE`)
-  - `gemini-3.5-flash` (Firebase AI Logic `InferenceMode.ONLY_IN_CLOUD` + App Check)
+  - `gemini-3.5-flash-lite` (Firebase AI Logic `InferenceMode.ONLY_IN_CLOUD` + App Check)
 - Emphasize the core security boundary: **raw prompts NEVER fall back to cloud**. Local contextual scanning strictly runs on-device; cloud Gemini only ever sees sanitized placeholders.
 
 ### 0:55 – 1:45 | Live End-to-End Walkthrough

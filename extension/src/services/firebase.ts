@@ -80,7 +80,7 @@ function loadFirebaseEnv(): EnvFirebaseConfig | null {
     storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET?.trim() ?? '',
     messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID?.trim() ?? '',
     appId,
-    cloudModel: import.meta.env.VITE_FIREBASE_CLOUD_MODEL?.trim() || 'gemini-3.5-flash',
+    cloudModel: import.meta.env.VITE_FIREBASE_CLOUD_MODEL?.trim() || 'gemini-3.5-flash-lite',
     appCheckBrokerUrl:
       import.meta.env.VITE_FIREBASE_APPCHECK_BROKER_URL?.trim() || undefined,
     appCheckDebugMode: import.meta.env.VITE_FIREBASE_APPCHECK_DEBUG_MODE === 'true',
@@ -263,7 +263,7 @@ class FirebaseCloudClient implements CloudClient {
     const inferenceStarted = performance.now();
     const result = await withDeadline(
       CLOUD_TIMEOUT_MS,
-      'Cloud Gemini did not respond within 30 seconds. Try sending the reviewed prompt again.',
+      'Cloud Gemini did not respond within 30 seconds. The model may be busy; try sending the reviewed prompt again.',
       (signal) => model.generateContent(sanitizedPrompt, { signal }),
     );
     return {
