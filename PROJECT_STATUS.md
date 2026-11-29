@@ -1,6 +1,14 @@
 # PROJECT_STATUS.md — GhostLayer
 
-Last updated: 2026-11-24 (Gemini/Antigravity)
+Last updated: 2026-11-29 (Claude Code, upload prep)
+
+## Upload readiness (2026-11-29)
+
+- Tests: core 37/37 (`npm test` at root), extension 23/23 (`npm test` in `extension/`). `npm run lint` and `npm run build` (tsc + side panel + content script) pass with no errors or warnings.
+- Checked in a browser page build (Firebase disabled): scan, wire preview, token vault, Local-Only block, appearance styles, saved settings, upload error. No console errors.
+- Not checked here: live Gemini Nano, live Firebase cloud call, App Check exchange, the content script on real AI sites. These need Chrome with Nano and the owner's Firebase debug token.
+- Upload package and owner checklist: see `SUBMISSION.md`.
+- Risk: judges' browsers get their own App Check debug token, which is not registered, so "Send to Gemini" fails for them with a 403 message. Local scanning still works. The App Check broker in `workers/appcheck-broker` would fix this but is not deployed.
 
 ## Current State
 

@@ -15,24 +15,24 @@ Submission deadline: **November 30, 2026 at 2:00 PM PT** (verify directly on Dev
 ### 0:25 – 0:55 | Why Hybrid AI? (Local + Cloud Architecture)
 - Open the **GhostLayer** Chrome MV3 Side Panel.
 - Point out the top telemetry strip:
-  - `Rules: LOCAL` (deterministic secret & PII engine)
-  - `Nano: READY` (Chrome on-device Gemini Nano via `InferenceMode.ONLY_ON_DEVICE`)
-  - `Cloud: gemini-3.5-flash` (Firebase AI Logic `InferenceMode.ONLY_IN_CLOUD` + App Check)
+  - `Local Rules` (deterministic secret & PII engine)
+  - `Nano ready` (Chrome on-device Gemini Nano via Firebase AI Logic `InferenceMode.ONLY_ON_DEVICE`)
+  - `gemini-3.5-flash` (Firebase AI Logic `InferenceMode.ONLY_IN_CLOUD` + App Check)
 - Emphasize the core security boundary: **raw prompts NEVER fall back to cloud**. Local contextual scanning strictly runs on-device; cloud Gemini only ever sees sanitized placeholders.
 
 ### 0:55 – 1:45 | Live End-to-End Walkthrough
-1. Click **Sample: Email + PII** (or paste a prompt with a name, email, phone, and API key).
+1. Paste a synthetic prompt with a name, email, phone, and API key.
 2. Click **Inspect & Sanitize**.
-3. Show **Detected Locally (On-Device Only)** with color-coded highlights by severity and source (`rule` vs `local-ai`).
-4. Show **Exactly What Will Be Sent** — every sensitive item replaced with consistent placeholders (`[PERSON_1]`, `[EMAIL_1]`, `[PHONE_1]`, `[API_KEY_1]`).
-5. Show the **Local Vault** table (masked by default, click-to-reveal stays strictly in memory on-device).
-6. Click **Send Sanitized to Gemini**.
-7. Toggle between **Raw Cloud Output** (proving cloud Gemini only saw and returned placeholders) and **Restored (Local)** (proving GhostLayer restored `[PERSON_1]` and `[EMAIL_1]` locally while keeping `[API_KEY_1]` redacted by default).
+3. Show **On-Device Only** with color-coded highlights by severity and source (`rule` vs `local-ai`).
+4. Show **Wire Preview** — every sensitive item replaced with consistent placeholders (`[PERSON_1]`, `[EMAIL_1]`, `[PHONE_1]`, `[API_KEY_1]`).
+5. Show the token / vault table (masked by default, click-to-reveal stays strictly in memory on-device).
+6. Click **Send to Gemini**.
+7. Toggle between **Raw Cloud** (proving cloud Gemini only saw and returned placeholders) and **Restored** (proving GhostLayer restored `[PERSON_1]` and `[EMAIL_1]` locally while keeping `[API_KEY_1]` redacted by default).
 
 ### 1:45 – 2:25 | Fail-Safe & Privacy Controls
 - Open the **Policy** drawer.
-- Show **Local-Only Mode** (zero network egress) and **Fail-Safe: Block Cloud When Local AI Is Unavailable** (enabled by default).
-- Explain what happens if Gemini Nano is unavailable: GhostLayer blocks cloud transmission and tells the user clearly instead of silently leaking contextual PII, offering an explicit Deterministic-Only Fallback toggle.
+- Show **Local-Only Mode** (zero network egress) and **Strict On-Device Fail-Safe** (enabled by default).
+- Explain what happens if Gemini Nano is unavailable: GhostLayer blocks cloud transmission and tells the user clearly instead of silently leaking contextual PII, offering an explicit **Allow Rules-Only Review Once** button for that one review.
 
 ### 2:25 – 3:00 | Honest Limitations & Open Source
 - Briefly state GhostLayer's honest security posture: anonymization reduces exposure dramatically, but no regex or local model is 100% perfect — which is why GhostLayer always puts the user in front of an exact outgoing wire preview.

@@ -4,6 +4,16 @@ All notable changes to GhostLayer are documented in this file.
 
 ## [Unreleased]
 
+### Fixed (Claude Code — 2026-11-29, upload prep)
+- Natural-language secrets ("my password is hunter2!x", dotted tokens) are now redacted in full. Before, the value stopped at `! ? . , ;` and the rest of the secret reached the wire preview.
+- Live counters in the prompt card now include natural-language secrets, so they match the review.
+- Background upload shows an error for non-images and files over 4 MB instead of silently ignoring them.
+- Appearance changes are saved after a 300 ms pause instead of rewriting a custom image to `chrome.storage` on every slider step.
+- Manifest description shortened to 118 characters (Chrome Web Store limit is 132).
+- Root `package-lock.json` synced with `extension/package.json` so a clean `npm ci` works.
+- Broker examples use a placeholder project number.
+- Finished the in-progress work: Nano runs per scan through Firebase AI Logic `ONLY_ON_DEVICE` with a strict on-device provenance check; App Check (15 s), cloud Gemini (30 s) and Nano (45 s) calls have deadlines; a clear message for an unregistered App Check debug token (403); the rules-only fallback is approved once per review instead of changing the saved policy.
+
 ### Added (Gemini/Antigravity — 2026-11-24)
 - Created initial multi-agent coordination files (`AGENTS.md`, `TASKS.md`, `PROJECT_STATUS.md`, `CHANGELOG.md`, `AGENT_EVALUATIONS.md`).
 - Scaffolded `extension/` as a Chrome Manifest V3 Side Panel app using React 19, TypeScript, Vite 6, and Tailwind CSS.

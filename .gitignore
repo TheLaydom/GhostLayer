@@ -6,3 +6,5 @@ dist/
 coverage/
 .env*
 !.env.example
+release/
+*.zip
