@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ChromeLanguageModelRunner,
+  LOCAL_SCAN_TIMEOUT_MS,
   LocalContextualScanner,
   runLocalHeuristicNer,
   type OnDeviceRunner,
@@ -99,7 +100,10 @@ describe('LocalContextualScanner (on-device AI)', () => {
   });
 });
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 it('keeps Nano requests structured and destroys sessions that cannot be cloned', async () => {
   const prompt = vi.fn().mockRejectedValueOnce(new Error('Nano failed'))
@@ -118,6 +122,47 @@ it('keeps Nano requests structured and destroys sessions that cannot be cloned',
     expectedOutputs: [{ type: 'text', languages: ['en'] }],
   }));
   expect(prompt).toHaveBeenLastCalledWith(expect.stringContaining('Alex Morgan'), {
+    signal: expect.any(AbortSignal),
     responseConstraint: expect.objectContaining({ required: ['entities'] }),
   });
+});
+
+it('times out a stalled availability check before giving Nano the prompt', async () => {
+  vi.useFakeTimers();
+  const prompt = vi.fn();
+  const scanner = new LocalContextualScanner({
+    engine: 'chrome-language-model',
+    checkAvailability: () => new Promise(() => {}),
+    prompt,
+  }, { enableBrowserHeuristicFallback: true });
+
+  const scan = scanner.scan('Write to Alex Morgan.');
+  await vi.advanceTimersByTimeAsync(LOCAL_SCAN_TIMEOUT_MS);
+  await expect(scan).resolves.toMatchObject({
+    status: 'unavailable',
+    spans: [],
+    reason: expect.stringContaining('timed out'),
+  });
+  expect(prompt).not.toHaveBeenCalled();
+});
+
+it('cancels a stalled Chrome prompt without reporting a successful scan', async () => {
+  vi.useFakeTimers();
+  const destroy = vi.fn();
+  const prompt = vi.fn((_text: string, options: { signal: AbortSignal }) =>
+    new Promise<string>((_resolve, reject) => {
+      options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true });
+    }));
+  vi.stubGlobal('LanguageModel', {
+    availability: async () => 'available',
+    create: async () => ({ prompt, destroy }),
+  });
+  const scanner = new LocalContextualScanner(new ChromeLanguageModelRunner());
+
+  const scan = scanner.scan('Write to Alex Morgan.');
+  await vi.advanceTimersByTimeAsync(LOCAL_SCAN_TIMEOUT_MS);
+  await expect(scan).resolves.toMatchObject({ status: 'unavailable', spans: [] });
+  expect(prompt).toHaveBeenCalledOnce();
+  expect(prompt.mock.calls[0][1].signal.aborted).toBe(true);
+  expect(destroy).toHaveBeenCalledOnce();
 });

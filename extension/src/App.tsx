@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  CheckCircle2,
   Cloud,
   Copy,
   Cpu,
@@ -95,6 +94,7 @@ export function App() {
 
   const invalidateApproval = () => {
     revisionRef.current += 1;
+    setIsScanning(false);
     setSnapshot(null);
     setScanError(null);
     setSendError(null);
@@ -119,6 +119,7 @@ export function App() {
     loadSavedPolicy().then((saved) => {
       if (mounted) {
         revisionRef.current += 1;
+        setIsScanning(false);
         setPolicy(saved);
         setSnapshot(null);
       }
@@ -135,6 +136,7 @@ export function App() {
         const pending = data[PENDING_SELECTION_KEY] as { text?: string } | undefined;
         if (mounted && pending?.text) {
           revisionRef.current += 1;
+          setIsScanning(false);
           setPrompt(pending.text);
           setSnapshot(null);
           setSelectionNotice('Loaded text from active browser tab.');
@@ -152,6 +154,7 @@ export function App() {
           | undefined;
         if (nextVal?.text) {
           revisionRef.current += 1;
+          setIsScanning(false);
           setPrompt(nextVal.text);
           setSnapshot(null);
           setSelectionNotice('Loaded text from active browser tab.');
@@ -261,13 +264,29 @@ export function App() {
       !policy.blockIfLocalAiUnavailable &&
       snapshot.review.sanitized === snapshot.original
     ) {
-      return 'Blocked (fail-safe): On-device AI is unavailable and deterministic rules made no redactions. Sending unchanged original text to cloud is not permitted.';
+      return (snapshot.localAi.reason ?? 'On-device AI is unavailable.') + ' Local rules found nothing to redact, so sending is blocked.';
     }
     return (
       snapshot.localAi.reason ??
       'On-device AI is unavailable. Fail-safe policy blocks cloud transmission rather than risking unredacted contextual PII.'
     );
   })();
+
+  const allowRulesForCurrentReview = () => {
+    if (!snapshot || snapshot.revision !== revisionRef.current) return;
+    try {
+      const review = sanitizer.createReview(
+        snapshot.original,
+        { ...policy, blockIfLocalAiUnavailable: false },
+        false,
+        [],
+      );
+      setSnapshot({ ...snapshot, review });
+      setSendError(null);
+    } catch (error) {
+      setSendError(error instanceof Error ? error.message : 'Rules-only review failed.');
+    }
+  };
 
   const canTransmit =
     Boolean(snapshot) &&
@@ -548,18 +567,24 @@ export function App() {
                   <div className="font-semibold text-white">Transmission Blocked</div>
                   <p className="mt-0.5 text-white/80">{blockerMessage}</p>
                   {snapshot.review.blocked === 'local-ai-unavailable' &&
-                    policy.blockIfLocalAiUnavailable && (
+                    snapshot.review.sanitized !== snapshot.original && (
                       <button
                         type="button"
-                        onClick={() =>
-                          updatePolicy({ ...policy, blockIfLocalAiUnavailable: false })
-                        }
+                        onClick={allowRulesForCurrentReview}
                         className="mt-2 rounded-full bg-white/15 px-3 py-1 text-[11px] font-medium text-white transition hover:bg-white/25"
                       >
-                        Allow Deterministic Fallback
+                        Allow Rules-Only Review Once
                       </button>
                     )}
                 </div>
+              </div>
+            )}
+
+            {!blockerMessage && snapshot.localAi.status !== 'ready' && (
+              <div role="status" className="rounded-xl border border-amber-400/35 bg-amber-400/10 p-3 text-xs text-amber-100">
+                <p className="font-semibold">Rules-only review</p>
+                <p>{snapshot.localAi.reason ?? 'Nano did not complete the scan.'}</p>
+                <p>Check the entire Wire Preview. Any text still visible there will be sent to Gemini.</p>
               </div>
             )}
 
@@ -648,11 +673,10 @@ export function App() {
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <div className="flex items-center gap-1.5 text-[11px] text-white/50">
-                {canTransmit ? (
-                  <>
-                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#30D158]" />
-                    <span>Verified. Raw values stay local.</span>
-                  </>
+                {isSending ? (
+                  <span role="status">Waiting for Firebase…</span>
+                ) : canTransmit ? (
+                  <span>Only the text in Wire Preview will be sent.</span>
                 ) : !services.telemetry.firebaseConfigured ? (
                   <span>Copy sanitized text above or connect Firebase AI Logic.</span>
                 ) : (
@@ -690,7 +714,7 @@ export function App() {
                   Response · {cloudOutput.cloud.model}
                 </h2>
                 <p className="text-[11px] text-white/45">
-                  {cloudOutput.cloud.latencyMs}ms · restored {cloudOutput.restoredCount}{' '}
+                  App Check {cloudOutput.cloud.appCheckLatencyMs}ms · Gemini {cloudOutput.cloud.generationLatencyMs}ms · restored {cloudOutput.restoredCount}{' '}
                   locally
                   {cloudOutput.skipped.length > 0 &&
                     ` · kept ${cloudOutput.skipped.join(', ')} redacted`}

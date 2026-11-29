@@ -11,6 +11,7 @@ import {
   getGenerativeModel,
   GoogleAIBackend,
   InferenceMode,
+  InferenceSource,
   type AI,
 } from 'firebase/ai';
 import {
@@ -25,6 +26,8 @@ export interface CloudResult {
   rawText: string;
   model: string;
   latencyMs: number;
+  appCheckLatencyMs: number;
+  generationLatencyMs: number;
 }
 
 export interface CloudClient {
@@ -93,7 +96,7 @@ function loadFirebaseEnv(): EnvFirebaseConfig | null {
 class FirebaseOnlyOnDeviceRunner implements OnDeviceRunner {
   readonly engine = 'firebase-only-on-device' as const;
   private readonly probe = new ChromeLanguageModelRunner();
-  private deviceModelPromise: Promise<ReturnType<typeof getGenerativeModel>> | null = null;
+
 
   constructor(private readonly ai: AI) {}
 
@@ -101,45 +104,59 @@ class FirebaseOnlyOnDeviceRunner implements OnDeviceRunner {
     return this.probe.checkAvailability();
   }
 
-  private async getInitializedModel(): Promise<ReturnType<typeof getGenerativeModel>> {
-    if (!this.deviceModelPromise) {
-      this.deviceModelPromise = (async () => {
-        const model = getGenerativeModel(this.ai, {
-          mode: InferenceMode.ONLY_ON_DEVICE,
-          onDeviceParams: {
-            createOptions: {
-              expectedInputs: [{ type: 'text', languages: ['en'] }],
-              expectedOutputs: [{ type: 'text', languages: ['en'] }],
-            },
-            promptOptions: {
-              responseConstraint: ENTITY_JSON_SCHEMA as unknown as Record<string, unknown>,
-            },
-          },
-        });
-        await model.initializeDeviceModel();
-        return model;
-      })();
-    }
-    try {
-      return await this.deviceModelPromise;
-    } catch (err) {
-      this.deviceModelPromise = null;
-      throw err;
-    }
-  }
-
-  async initialize(): Promise<void> {
-    await this.getInitializedModel();
-  }
-
-  async prompt(systemPrompt: string, userPrompt: string): Promise<string> {
-    const model = await this.getInitializedModel();
-    const res = await model.generateContent(`${systemPrompt}\n\n${userPrompt}`);
-    const source = (res.response as { inferenceSource?: string }).inferenceSource;
-    if (source && source !== 'ON_DEVICE') {
+  async prompt(
+    systemPrompt: string,
+    userPrompt: string,
+    signal?: AbortSignal,
+    onPhase?: (phase: string) => void,
+  ): Promise<string> {
+    // The SDK forwards promptOptions to Chrome. Bind both phases to this scan.
+    const promptOptions = { responseConstraint: ENTITY_JSON_SCHEMA, signal };
+    const model = getGenerativeModel(this.ai, {
+      mode: InferenceMode.ONLY_ON_DEVICE,
+      onDeviceParams: {
+        createOptions: {
+          initialPrompts: [{ role: 'system', content: [{ type: 'text', value: systemPrompt }] }],
+          expectedInputs: [{ type: 'text', languages: ['en'] }],
+          expectedOutputs: [{ type: 'text', languages: ['en'] }],
+          signal,
+        },
+        promptOptions,
+      },
+    });
+    onPhase?.('initializing Gemini Nano');
+    await model.initializeDeviceModel();
+    signal?.throwIfAborted();
+    onPhase?.('waiting for a Gemini Nano response');
+    const res = await model.generateContent(userPrompt);
+    const source = res.response.inferenceSource;
+    if (source !== InferenceSource.ON_DEVICE) {
       throw new Error(`Unexpected inference source for local scan: ${source}`);
     }
     return res.response.text();
+  }
+}
+
+export const APP_CHECK_TIMEOUT_MS = 15_000;
+export const CLOUD_TIMEOUT_MS = 30_000;
+
+async function withDeadline<T>(
+  milliseconds: number,
+  message: string,
+  run: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(message));
+      controller.abort();
+    }, milliseconds);
+  });
+  try {
+    return await Promise.race([deadline, run(controller.signal)]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -151,6 +168,7 @@ class FirebaseCloudClient implements CloudClient {
     private readonly ai: AI | null,
     private readonly appCheck: AppCheck | null,
     modelName: string,
+    private readonly appCheckMode: GatewayTelemetry['appCheckMode'] = 'unconfigured',
   ) {
     // Enforce App Check: never enable live cloud calls unless BOTH ai and appCheck are active.
     this.isFirebaseConfigured = ai !== null && appCheck !== null;
@@ -167,7 +185,23 @@ class FirebaseCloudClient implements CloudClient {
     const started = performance.now();
 
     // Explicitly acquire and verify an App Check token before live cloud inference.
-    const appCheckToken = await getToken(this.appCheck, false);
+    const appCheck = this.appCheck;
+    const appCheckToken = await withDeadline(
+      APP_CHECK_TIMEOUT_MS,
+      'Firebase App Check did not respond within 15 seconds. Check the browser connection and try again.',
+      async () => {
+        try {
+          return await getToken(appCheck, false);
+        } catch (error) {
+          if (this.appCheckMode === 'debug-runtime' && error instanceof Error &&
+              'code' in error && error.code === 'appCheck/fetch-status-error' &&
+              /\b403\b/.test(error.message)) {
+            throw new Error('Firebase App Check rejected this browser (403). Verify this browser profile’s debug token is registered under the same Firebase Web app. If it matches, check the API key restrictions and the exchange response.');
+          }
+          throw error;
+        }
+      },
+    );
     if (!appCheckToken?.token) {
       throw new Error('App Check failed to issue a valid attestation token.');
     }
@@ -181,11 +215,18 @@ class FirebaseCloudClient implements CloudClient {
         systemInstruction: CLOUD_SYSTEM_INSTRUCTION,
       },
     });
-    const result = await model.generateContent(sanitizedPrompt);
+    const inferenceStarted = performance.now();
+    const result = await withDeadline(
+      CLOUD_TIMEOUT_MS,
+      'Cloud Gemini did not respond within 30 seconds. Try sending the reviewed prompt again.',
+      (signal) => model.generateContent(sanitizedPrompt, { signal }),
+    );
     return {
       rawText: result.response.text(),
       model: this.modelName,
       latencyMs: Math.round(performance.now() - started),
+      appCheckLatencyMs: Math.round(inferenceStarted - started),
+      generationLatencyMs: Math.round(performance.now() - inferenceStarted),
     };
   }
 }
@@ -288,7 +329,7 @@ export function createExtensionServices(): ExtensionServices {
     localScanner: new LocalContextualScanner(new FirebaseOnlyOnDeviceRunner(ai), {
       enableBrowserHeuristicFallback: true,
     }),
-    cloudClient: new FirebaseCloudClient(liveAi, appCheck, env.cloudModel),
+    cloudClient: new FirebaseCloudClient(liveAi, appCheck, env.cloudModel, appCheckMode),
     telemetry: {
       firebaseConfigured: liveAi !== null,
       cloudModel: liveAi ? env.cloudModel : 'unconfigured',

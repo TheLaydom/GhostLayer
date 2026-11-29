@@ -38,7 +38,12 @@ export interface OnDeviceRunner {
   readonly engine: 'firebase-only-on-device' | 'chrome-language-model';
   checkAvailability(): Promise<{ status: LocalAiAvailability; reason?: string }>;
   initialize?(): Promise<void>;
-  prompt(systemPrompt: string, userPrompt: string, signal?: AbortSignal): Promise<string>;
+  prompt(
+    systemPrompt: string,
+    userPrompt: string,
+    signal?: AbortSignal,
+    onPhase?: (phase: string) => void,
+  ): Promise<string>;
 }
 
 const CONTEXTUAL_TYPES = new Set<ContextualCategoryType>([
@@ -436,6 +441,7 @@ export class LocalContextualScanner {
 
   async scan(text: string): Promise<LocalAiScanResult> {
     const started = performance.now();
+    let phase = 'checking model availability';
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<LocalAiScanResult>((resolve) => {
@@ -445,20 +451,25 @@ export class LocalContextualScanner {
           status: 'unavailable',
           engine: this.runner?.engine ?? 'none',
           spans: [],
-          reason: 'The on-device scan timed out after 45 seconds. Retry the scan or use an explicitly approved rules-only review.',
+          reason: 'The on-device scan timed out after 45 seconds while ' + phase + '. Retry the scan or use an explicitly approved rules-only review.',
           latencyMs: LOCAL_SCAN_TIMEOUT_MS,
         });
       }, LOCAL_SCAN_TIMEOUT_MS);
     });
 
     try {
-      return await Promise.race([this.scanLocally(text, started, controller.signal), deadline]);
+      return await Promise.race([this.scanLocally(text, started, controller.signal, (next) => { phase = next; }), deadline]);
     } finally {
       clearTimeout(timer);
     }
   }
 
-  private async scanLocally(text: string, started: number, signal: AbortSignal): Promise<LocalAiScanResult> {
+  private async scanLocally(
+    text: string,
+    started: number,
+    signal: AbortSignal,
+    onPhase: (phase: string) => void,
+  ): Promise<LocalAiScanResult> {
     const browserName = await detectBrowserName();
 
     if (!text.trim()) {
@@ -500,14 +511,17 @@ export class LocalContextualScanner {
 
     try {
       if (this.runner.initialize) {
+        onPhase('initializing the on-device model');
         await this.runner.initialize();
       }
 
       signal.throwIfAborted();
+      onPhase('waiting for the on-device response');
       const output = await this.runner.prompt(
         SYSTEM_PROMPT,
         `Text:\n"""\n${text}\n"""`,
         signal,
+        onPhase,
       );
       const parsed = parseJsonEntities(output);
       if (!parsed.ok) {
