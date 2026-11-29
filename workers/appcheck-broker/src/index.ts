@@ -5,7 +5,7 @@
  * to obtain valid short-lived Firebase App Check tokens automatically for EVERY user.
  *
  * Required Cloudflare Worker secrets (`wrangler secret put ...`):
- *   - FIREBASE_SERVICE_ACCOUNT_EMAIL  (service account with Firebase App Check Token Creator role)
+ *   - FIREBASE_SERVICE_ACCOUNT_EMAIL  (the project's firebase-adminsdk service account)
  *   - FIREBASE_PRIVATE_KEY            (PEM private key from the service account JSON)
  *   - FIREBASE_PROJECT_NUMBER         (e.g. "123456789012")
  *   - FIREBASE_APP_ID                 (e.g. "1:123456789012:web:...")
@@ -49,20 +49,9 @@ async function importPrivateKey(pem: string): Promise<CryptoKey> {
   );
 }
 
-async function signCustomAppCheckJwt(env: Env): Promise<string> {
-  const now = Math.floor(Date.now() / 1000);
+async function signJwt(env: Env, claims: Record<string, unknown>): Promise<string> {
   const header = base64UrlEncode(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
-  const payload = base64UrlEncode(
-    JSON.stringify({
-      iss: env.FIREBASE_SERVICE_ACCOUNT_EMAIL,
-      sub: env.FIREBASE_SERVICE_ACCOUNT_EMAIL,
-      aud: APP_CHECK_AUD,
-      iat: now,
-      exp: now + 60,
-      app_id: env.FIREBASE_APP_ID,
-    }),
-  );
-
+  const payload = base64UrlEncode(JSON.stringify(claims));
   const signingInput = `${header}.${payload}`;
   const key = await importPrivateKey(env.FIREBASE_PRIVATE_KEY);
   const sig = await crypto.subtle.sign(
@@ -71,6 +60,55 @@ async function signCustomAppCheckJwt(env: Env): Promise<string> {
     new TextEncoder().encode(signingInput),
   );
   return `${signingInput}.${base64UrlEncode(new Uint8Array(sig))}`;
+}
+
+async function signCustomAppCheckJwt(env: Env): Promise<string> {
+  const now = Math.floor(Date.now() / 1000);
+  return signJwt(env, {
+    iss: env.FIREBASE_SERVICE_ACCOUNT_EMAIL,
+    sub: env.FIREBASE_SERVICE_ACCOUNT_EMAIL,
+    aud: APP_CHECK_AUD,
+    iat: now,
+    exp: now + 300,
+    app_id: env.FIREBASE_APP_ID,
+  });
+}
+
+let cachedAccessToken: { token: string; expiresAt: number } | null = null;
+
+/**
+ * exchangeCustomToken is an authenticated Admin API: it needs a Google OAuth
+ * access token for the same service account (the Admin SDK does this too).
+ */
+async function getAccessToken(env: Env): Promise<string> {
+  if (cachedAccessToken && cachedAccessToken.expiresAt > Date.now() + 60_000) {
+    return cachedAccessToken.token;
+  }
+  const now = Math.floor(Date.now() / 1000);
+  const assertion = await signJwt(env, {
+    iss: env.FIREBASE_SERVICE_ACCOUNT_EMAIL,
+    scope: 'https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/firebase',
+    aud: 'https://oauth2.googleapis.com/token',
+    iat: now,
+    exp: now + 3600,
+  });
+  const resp = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+      assertion,
+    }),
+  });
+  if (!resp.ok) {
+    throw new Error(`Google OAuth token request failed (HTTP ${resp.status}).`);
+  }
+  const data = (await resp.json()) as { access_token: string; expires_in?: number };
+  cachedAccessToken = {
+    token: data.access_token,
+    expiresAt: Date.now() + (data.expires_in ?? 3600) * 1000,
+  };
+  return data.access_token;
 }
 
 function corsHeaders(origin: string): Record<string, string> {
@@ -108,12 +146,18 @@ export default {
     }
 
     try {
-      const customToken = await signCustomAppCheckJwt(env);
+      const [customToken, accessToken] = await Promise.all([
+        signCustomAppCheckJwt(env),
+        getAccessToken(env),
+      ]);
       const exchangeUrl = `https://firebaseappcheck.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_NUMBER}/apps/${env.FIREBASE_APP_ID}:exchangeCustomToken`;
 
       const exchangeResp = await fetch(exchangeUrl, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${accessToken}`,
+        },
         body: JSON.stringify({
           customToken,
           limitedUse: false,
@@ -123,7 +167,7 @@ export default {
       if (!exchangeResp.ok) {
         const errText = await exchangeResp.text();
         return new Response(
-          JSON.stringify({ error: 'Token exchange failed', detail: errText }),
+          JSON.stringify({ error: 'Token exchange failed', status: exchangeResp.status, detail: errText.slice(0, 300) }),
           {
             status: 502,
             headers: { ...corsHeaders(origin), 'Content-Type': 'application/json' },

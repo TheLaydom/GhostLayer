@@ -1,22 +1,31 @@
-# GhostLayer MV3 App Check Token Broker
+# GhostLayer App Check broker
 
-Zero-dependency Cloudflare Worker (free tier) that mints short-lived Firebase App Check tokens for GhostLayer's Chrome MV3 extension so **every user** gets live Cloud Gemini + enforced App Check automatically with zero manual debug tokens.
+Chrome extensions can't load reCAPTCHA, so they can't get Firebase App Check tokens the normal way. This small Cloudflare Worker (free plan) gives the extension short-lived App Check tokens. With it, no user or judge has to register a debug token. The worker signs a custom App Check token with the project's Admin service account, then exchanges it with Google.
 
-## Setup (3 minutes)
+The extension has a fixed ID (`haahmchilppklcbkmllgnmffkdiggpif`, from the `key` in `extension/public/manifest.json`), so every unpacked install gets the same origin.
 
-1. In Google Cloud Console for your Firebase project, create a Service Account with role **Firebase App Check Token Creator** (`roles/firebaseappcheck.tokenCreator`) and download its JSON key (never commit it).
-2. Deploy the Worker:
+## One-time setup (owner, about 10 minutes)
+
+1. Firebase Console > Project settings > Service accounts > **Generate new private key**. This downloads a JSON file. Keep it out of Git and don't share it.
+2. Create a free Cloudflare account, then run:
    ```bash
    cd workers/appcheck-broker
+   npx wrangler login
    npx wrangler deploy
    ```
-3. Set the 5 secrets in Cloudflare:
+   The deploy prints the Worker URL (`https://ghostlayer-appcheck-broker.<your-subdomain>.workers.dev`).
+3. Add the secrets. Each command asks for the value; paste it from the JSON file or Firebase Console:
    ```bash
-   npx wrangler secret put FIREBASE_SERVICE_ACCOUNT_EMAIL
-   npx wrangler secret put FIREBASE_PRIVATE_KEY
-   npx wrangler secret put FIREBASE_PROJECT_NUMBER
-   npx wrangler secret put FIREBASE_APP_ID
-   npx wrangler secret put ALLOWED_EXTENSION_ORIGINS
+   npx wrangler secret put FIREBASE_SERVICE_ACCOUNT_EMAIL   # "client_email" from the JSON
+   npx wrangler secret put FIREBASE_PRIVATE_KEY             # "private_key" from the JSON, as is
+   npx wrangler secret put FIREBASE_PROJECT_NUMBER          # Project settings > General > Project number
+   npx wrangler secret put FIREBASE_APP_ID                  # same as VITE_FIREBASE_APP_ID
+   npx wrangler secret put ALLOWED_EXTENSION_ORIGINS        # chrome-extension://haahmchilppklcbkmllgnmffkdiggpif
    ```
-   *(Set `ALLOWED_EXTENSION_ORIGINS` to `chrome-extension://<your-extension-id>`.)*
-4. Put the deployed Worker URL into `extension/.env.local` as `VITE_FIREBASE_APPCHECK_BROKER_URL=https://ghostlayer-appcheck-broker.<your-subdomain>.workers.dev` and rebuild `extension/` (`npm run build`).
+4. In `extension/.env.local`, set `VITE_FIREBASE_APPCHECK_BROKER_URL=<Worker URL>`. The broker takes priority over debug mode. Rebuild with `npm run build` in `extension/` and reload the extension.
+5. Optional: delete the downloaded JSON key file after step 3. The Worker keeps its own copy as a secret.
+
+## Limits
+
+- Anyone who copies the request from the extension can get tokens too. The `Origin` check stops other websites and extensions in a browser, not scripts. This is the usual trade-off for App Check in extensions.
+- Cloudflare's free plan allows 100,000 requests a day. Each side-panel session asks for about one token an hour.

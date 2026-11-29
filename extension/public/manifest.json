@@ -1,5 +1,6 @@
 {
   "manifest_version": 3,
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqecCml980DpPKtgb6+kXR0r7ay0xwZLT9VIX5C2+SFLErQl5bnB9ZT5btH24NGF8YdmvXt4veXW4Oj01ItJj9ODGOYSyv2P7d/5rQLLGqPoz+r8Ne+Pc53TLHKTiwPj8LJuBeP3uYDVGkeweISFiHD1cGEsH6AlqM7DqDGQwCsv0vBcj19H7EVWbMffsPbsCVmHBvCJpJPtlXZscfLluGpKlq+Tjj0i/WYup5QfdF4tsXU1vFMHmVmZdqUoNhCYKinWpUxUbZ/HNo0Jx2Xkn/oK9VDdEywT4TfO4U8acpBEpi9XCL6NMYOPNbYmJxHI53dX5Vx23onY0gtHOIGMPiQIDAQAB",
   "name": "GhostLayer — AI Privacy Firewall",
   "version": "0.1.0",
   "description": "Local-first privacy firewall for AI prompts. Redacts sensitive data on-device before anything is sent to cloud Gemini.",
