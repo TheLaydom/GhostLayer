@@ -13,6 +13,7 @@ import {
   InferenceMode,
   InferenceSource,
   type AI,
+  type GenerativeModel,
 } from 'firebase/ai';
 import {
   ChromeLanguageModelRunner,
@@ -90,13 +91,26 @@ function loadFirebaseEnv(): EnvFirebaseConfig | null {
 
 /**
  * Firebase AI Logic on-device runner using InferenceMode.ONLY_ON_DEVICE.
- * Explicitly calls initializeDeviceModel() inside a user gesture before inference,
- * and NEVER uses PREFER_ON_DEVICE so raw prompts cannot fall back to cloud.
+ * NEVER uses PREFER_ON_DEVICE, so raw prompts cannot fall back to cloud.
+ *
+ * One GenerativeModel is kept for the whole side-panel session. The SDK's Chrome
+ * adapter holds the previous Nano session until the next one exists, which keeps
+ * the model loaded in memory. A new model per scan reloaded Nano every time and
+ * left the old sessions undestroyed, which made scans take 40+ seconds.
  */
 class FirebaseOnlyOnDeviceRunner implements OnDeviceRunner {
   readonly engine = 'firebase-only-on-device' as const;
   private readonly probe = new ChromeLanguageModelRunner();
-
+  private model: GenerativeModel | null = null;
+  private modelSystemPrompt = '';
+  private deviceReady = false;
+  // The SDK keeps this object by reference and reads it on every prompt,
+  // so each scan can attach its own abort signal.
+  private readonly promptOptions: { responseConstraint: object; signal?: AbortSignal } = {
+    responseConstraint: ENTITY_JSON_SCHEMA,
+  };
+  // Prompts run one at a time: a new SDK session destroys the previous one.
+  private queue: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly ai: AI) {}
 
@@ -104,36 +118,67 @@ class FirebaseOnlyOnDeviceRunner implements OnDeviceRunner {
     return this.probe.checkAvailability();
   }
 
-  async prompt(
+  private getModel(systemPrompt: string): GenerativeModel {
+    if (!this.model || this.modelSystemPrompt !== systemPrompt) {
+      this.modelSystemPrompt = systemPrompt;
+      this.deviceReady = false;
+      this.model = getGenerativeModel(this.ai, {
+        mode: InferenceMode.ONLY_ON_DEVICE,
+        onDeviceParams: {
+          createOptions: {
+            initialPrompts: [{ role: 'system', content: [{ type: 'text', value: systemPrompt }] }],
+            expectedInputs: [{ type: 'text', languages: ['en'] }],
+            expectedOutputs: [{ type: 'text', languages: ['en'] }],
+          },
+          promptOptions: this.promptOptions,
+        },
+      });
+    }
+    return this.model;
+  }
+
+  async warmUp(systemPrompt: string): Promise<void> {
+    await this.prompt(systemPrompt, 'Text:\n"""\nHello.\n"""');
+  }
+
+  prompt(
     systemPrompt: string,
     userPrompt: string,
     signal?: AbortSignal,
     onPhase?: (phase: string) => void,
   ): Promise<string> {
-    // The SDK forwards promptOptions to Chrome. Bind both phases to this scan.
-    const promptOptions = { responseConstraint: ENTITY_JSON_SCHEMA, signal };
-    const model = getGenerativeModel(this.ai, {
-      mode: InferenceMode.ONLY_ON_DEVICE,
-      onDeviceParams: {
-        createOptions: {
-          initialPrompts: [{ role: 'system', content: [{ type: 'text', value: systemPrompt }] }],
-          expectedInputs: [{ type: 'text', languages: ['en'] }],
-          expectedOutputs: [{ type: 'text', languages: ['en'] }],
-          signal,
-        },
-        promptOptions,
-      },
-    });
-    onPhase?.('initializing Gemini Nano');
-    await model.initializeDeviceModel();
+    const run = this.queue.catch(() => undefined).then(() =>
+      this.promptNow(systemPrompt, userPrompt, signal, onPhase));
+    this.queue = run;
+    return run;
+  }
+
+  private async promptNow(
+    systemPrompt: string,
+    userPrompt: string,
+    signal?: AbortSignal,
+    onPhase?: (phase: string) => void,
+  ): Promise<string> {
+    signal?.throwIfAborted();
+    const model = this.getModel(systemPrompt);
+    if (!this.deviceReady) {
+      onPhase?.('preparing Gemini Nano');
+      await model.initializeDeviceModel();
+      this.deviceReady = true;
+    }
     signal?.throwIfAborted();
     onPhase?.('waiting for a Gemini Nano response');
-    const res = await model.generateContent(userPrompt);
-    const source = res.response.inferenceSource;
-    if (source !== InferenceSource.ON_DEVICE) {
-      throw new Error(`Unexpected inference source for local scan: ${source}`);
+    this.promptOptions.signal = signal;
+    try {
+      const res = await model.generateContent(userPrompt);
+      const source = res.response.inferenceSource;
+      if (source !== InferenceSource.ON_DEVICE) {
+        throw new Error(`Unexpected inference source for local scan: ${source}`);
+      }
+      return res.response.text();
+    } finally {
+      this.promptOptions.signal = undefined;
     }
-    return res.response.text();
   }
 }
 

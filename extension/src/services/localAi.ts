@@ -38,6 +38,8 @@ export interface OnDeviceRunner {
   readonly engine: 'firebase-only-on-device' | 'chrome-language-model';
   checkAvailability(): Promise<{ status: LocalAiAvailability; reason?: string }>;
   initialize?(): Promise<void>;
+  /** Loads the model in the background so the first real scan is fast. */
+  warmUp?(systemPrompt: string): Promise<void>;
   prompt(
     systemPrompt: string,
     userPrompt: string,
@@ -437,6 +439,20 @@ export class LocalContextualScanner {
       browserName,
       reason: res.reason,
     };
+  }
+
+  /**
+   * Loads Nano before the first scan when it is already downloaded. Never
+   * triggers a download (that needs a user click) and never throws.
+   */
+  async warmUp(): Promise<void> {
+    if (!this.runner?.warmUp) return;
+    try {
+      const { status } = await this.runner.checkAvailability();
+      if (status === 'ready') await this.runner.warmUp(SYSTEM_PROMPT);
+    } catch {
+      // A failed warm-up only means the first scan pays the load time.
+    }
   }
 
   async scan(text: string): Promise<LocalAiScanResult> {

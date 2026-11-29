@@ -64,7 +64,10 @@ it('accepts the SDK on-device marker and rejects cloud or missing provenance', a
       }),
     }),
   }));
-  expect(initializeDeviceModel).toHaveBeenCalledTimes(3);
+  // One model for the session keeps Nano loaded; a model per scan reloaded it each time.
+  expect(getGenerativeModel).toHaveBeenCalledTimes(1);
+  expect(initializeDeviceModel).toHaveBeenCalledTimes(1);
+  expect(generateContent).toHaveBeenCalledTimes(3);
 });
 
 function configuredCloud() {
@@ -118,4 +121,28 @@ it('reports a debug App Check 403 without sending the prompt to Gemini', async (
     'Firebase App Check rejected this browser (403)',
   );
   expect(generateContent).not.toHaveBeenCalled();
+});
+
+it('warms Nano up once when it is already downloaded, and never when it is only downloadable', async () => {
+  vi.stubEnv('VITE_FIREBASE_API_KEY', 'test-api-key');
+  vi.stubEnv('VITE_FIREBASE_APP_ID', 'test-app');
+  vi.stubEnv('VITE_FIREBASE_PROJECT_ID', 'test-project');
+  vi.stubEnv('VITE_FIREBASE_APPCHECK_BROKER_URL', '');
+  vi.stubEnv('VITE_FIREBASE_APPCHECK_DEBUG_MODE', 'false');
+  getGenerativeModel.mockReturnValue({ initializeDeviceModel, generateContent });
+  generateContent.mockResolvedValue({
+    response: { text: () => '{"entities":[]}', inferenceSource: InferenceSource.ON_DEVICE },
+  });
+
+  vi.stubGlobal('LanguageModel', { availability: async () => 'downloadable', create: vi.fn() });
+  await createExtensionServices().localScanner.warmUp();
+  expect(generateContent).not.toHaveBeenCalled();
+
+  vi.stubGlobal('LanguageModel', { availability: async () => 'available', create: vi.fn() });
+  const { localScanner } = createExtensionServices();
+  await localScanner.warmUp();
+  await localScanner.scan('Write to Alex Morgan.');
+  expect(getGenerativeModel).toHaveBeenCalledTimes(1);
+  expect(initializeDeviceModel).toHaveBeenCalledTimes(1);
+  expect(generateContent).toHaveBeenCalledTimes(2);
 });

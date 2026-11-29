@@ -129,6 +129,9 @@ export function App() {
     });
     services.localScanner.checkStatus().then((st) => {
       if (mounted) setLocalAiStatus(st);
+      if (st.status === 'ready' && st.engine !== 'local-heuristic') {
+        void services.localScanner.warmUp();
+      }
     });
 
     if (typeof chrome !== 'undefined' && chrome.storage?.session) {
