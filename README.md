@@ -62,8 +62,17 @@ npm run build
 ## Honest Limitations
 
 - **Anonymization is not perfect privacy.** Deterministic rules can miss novel secret formats, and on-device models can miss or misclassify contextual PII. Always inspect the outgoing wire preview before sending.
-- **No silent cloud fallback for raw prompts.** Local contextual scanning uses `InferenceMode.ONLY_ON_DEVICE` (or direct Chrome `LanguageModel`). If Gemini Nano is unavailable, GhostLayer blocks cloud transmission by default unless you explicitly opt into Deterministic-Only Fallback.
+- **No silent cloud fallback for raw prompts.** Local contextual scanning uses `InferenceMode.ONLY_ON_DEVICE`, so raw text never goes to the cloud for detection. If Gemini Nano is missing (for example in Brave), still loading, or slower than 15 seconds, the scan uses a built-in local detector for names, companies and addresses and says so in the review. If Nano returns an error or malformed output, sending is blocked.
 - **Critical secrets are not auto-restored.** Placeholders for API keys, private keys, passwords, connection strings, credit cards, and SSNs remain redacted in responses by default.
+
+## Credits
+
+- **TheLaydom**: idea, design, product decisions, testing, and project owner.
+- **Codex** (OpenAI): the `packages/core` privacy engine (detectors, placeholder vault, review gate, restoration) and the security review.
+- **Gemini in Antigravity**: the first version of the Chrome extension and its UI.
+- **Claude Code** (Anthropic): upload preparation: bug fixes, the faster Nano path, the App Check broker, and the submission checklist.
+
+AI coding assistants were used throughout, which the #BuildHybridAI 2026 rules allow.
 
 ## License
 
